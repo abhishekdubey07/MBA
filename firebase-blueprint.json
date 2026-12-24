@@ -1,0 +1,185 @@
+{
+  "entities": {
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Authorized municipal administrator UID record for RBAC verification.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 200 },
+        "department": { "type": "string", "maxLength": 120 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "grantedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Citizen, volunteer, or municipal admin profile with isolated PII and reward wallet summary.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["citizen", "volunteer", "admin"] },
+        "ward": { "type": "string", "maxLength": 80 },
+        "language": { "type": "string", "enum": ["en", "hi", "mr"] },
+        "walletBalance": { "type": "number" },
+        "totalPoints": { "type": "number" },
+        "volunteerStatus": { "type": "string", "enum": ["none", "pending", "approved"] },
+        "phoneMasked": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "ward", "language", "walletBalance", "totalPoints", "volunteerStatus", "createdAt", "updatedAt"]
+    },
+    "Complaint": {
+      "title": "Complaint",
+      "description": "Public civic problem report in Ambernath with GPS, photos, 8-step workflow status, and reward tracking.",
+      "type": "object",
+      "properties": {
+        "ticketNumber": { "type": "string", "maxLength": 32 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "category": { "type": "string", "enum": ["roads", "garbage", "water", "streetlights", "drainage", "electricity", "safety", "other"] },
+        "ward": { "type": "string", "maxLength": 80 },
+        "landmark": { "type": "string", "maxLength": 200 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "status": { "type": "string", "enum": ["reported", "admin_verified", "assigned", "in_progress", "resolved", "citizen_verified", "rewarded", "rejected"] },
+        "workflowStep": { "type": "integer" },
+        "impactLevel": { "type": "string", "enum": ["basic", "high"] },
+        "rewardAmount": { "type": "number" },
+        "rewardStatus": { "type": "string", "enum": ["pending", "eligible", "approved", "rejected"] },
+        "beforePhotoUrl": { "type": "string", "maxLength": 600 },
+        "inspectionPhotoUrl": { "type": "string", "maxLength": 600 },
+        "afterPhotoUrl": { "type": "string", "maxLength": 600 },
+        "reporterUid": { "type": "string", "maxLength": 128 },
+        "reporterName": { "type": "string", "maxLength": 120 },
+        "assignedDepartment": { "type": "string", "maxLength": 100 },
+        "assignedVolunteerUid": { "type": "string", "maxLength": 128 },
+        "assignedVolunteerName": { "type": "string", "maxLength": 120 },
+        "resolutionNote": { "type": "string", "maxLength": 1000 },
+        "citizenVerified": { "type": "boolean" },
+        "duplicateFlag": { "type": "boolean" },
+        "duplicateOfId": { "type": "string", "maxLength": 128 },
+        "isPublic": { "type": "boolean" },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ticketNumber", "title", "description", "category", "ward", "landmark", "lat", "lng", "status", "workflowStep", "impactLevel", "rewardAmount", "rewardStatus", "reporterUid", "reporterName", "citizenVerified", "duplicateFlag", "isPublic", "isDemo", "createdAt", "updatedAt"]
+    },
+    "FieldVerification": {
+      "title": "FieldVerification",
+      "description": "Volunteer field inspection or post-resolution verification entry.",
+      "type": "object",
+      "properties": {
+        "complaintId": { "type": "string", "maxLength": 128 },
+        "volunteerUid": { "type": "string", "maxLength": 128 },
+        "volunteerName": { "type": "string", "maxLength": 120 },
+        "type": { "type": "string", "enum": ["inspection", "completion"] },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "photoUrl": { "type": "string", "maxLength": 600 },
+        "gpsLat": { "type": "number" },
+        "gpsLng": { "type": "number" },
+        "verified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["complaintId", "volunteerUid", "volunteerName", "type", "notes", "verified", "createdAt"]
+    },
+    "RewardTransaction": {
+      "title": "RewardTransaction",
+      "description": "Reward wallet ledger item for verified civic complaints.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "complaintId": { "type": "string", "maxLength": 128 },
+        "ticketNumber": { "type": "string", "maxLength": 32 },
+        "amount": { "type": "number" },
+        "type": { "type": "string", "enum": ["basic_complaint", "high_impact", "volunteer_bonus"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "reason": { "type": "string", "maxLength": 400 },
+        "approvedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "complaintId", "ticketNumber", "amount", "type", "status", "reason", "createdAt", "updatedAt"]
+    },
+    "VolunteerApplication": {
+      "title": "VolunteerApplication",
+      "description": "Citizen application to become an approved Ambernath civic field volunteer.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "ward": { "type": "string", "maxLength": 80 },
+        "availability": { "type": "string", "maxLength": 100 },
+        "skills": { "type": "string", "maxLength": 300 },
+        "motivation": { "type": "string", "maxLength": 800 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "fullName", "ward", "availability", "motivation", "status", "createdAt", "updatedAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Citizen inquiry or grievance submitted via the Contact Us page.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200 },
+        "ward": { "type": "string", "maxLength": 80 },
+        "subject": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "subject", "message", "createdAt"]
+    },
+    "AppMeta": {
+      "title": "AppMeta",
+      "description": "System metadata including reward pool budget and one-time seed sentinel.",
+      "type": "object",
+      "properties": {
+        "rewardPoolTotal": { "type": "number" },
+        "rewardPoolDistributed": { "type": "number" },
+        "activeVolunteersCount": { "type": "number" },
+        "seeded": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "RBAC admin registry"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner/admin isolated user profiles"
+    },
+    "/complaints/{complaintId}": {
+      "schema": { "$ref": "#/entities/Complaint" },
+      "description": "Public civic issue complaints and workflow state"
+    },
+    "/verifications/{verificationId}": {
+      "schema": { "$ref": "#/entities/FieldVerification" },
+      "description": "Volunteer field inspection and completion verification logs"
+    },
+    "/rewardTransactions/{txId}": {
+      "schema": { "$ref": "#/entities/RewardTransaction" },
+      "description": "Citizen reward wallet transaction ledger"
+    },
+    "/volunteerApplications/{appId}": {
+      "schema": { "$ref": "#/entities/VolunteerApplication" },
+      "description": "Volunteer onboarding applications"
+    },
+    "/contactMessages/{msgId}": {
+      "schema": { "$ref": "#/entities/ContactMessage" },
+      "description": "Admin-only citizen contact inquiries"
+    },
+    "/appMeta/{docId}": {
+      "schema": { "$ref": "#/entities/AppMeta" },
+      "description": "Public municipal reward pool and seed metadata"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "MISSION BADLEGA Ambernath",
+  "description": "Civic-tech platform connecting Ambernath citizens, volunteers, and municipal authorities for transparent local problem resolution and verified rewards.",
+  "requestFramePermissions": ["camera", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

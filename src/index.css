@@ -1,0 +1,63 @@
+@import "tailwindcss";
+
+@theme {
+  --color-civic-navy: #0F2C59;
+  --color-civic-blue: #1D4ED8;
+  --color-civic-sky: #EFF6FF;
+  --color-civic-saffron: #EA580C;
+  --color-civic-saffron-soft: #FFF7ED;
+  --color-civic-emerald: #047857;
+  --font-display: "Outfit", "Noto Sans Devanagari", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+:root {
+  color-scheme: light;
+  --bg-canvas: #ffffff;
+  --bg-subtle: #f8fafc;
+  --ink-primary: #0f172a;
+  --ink-muted: #475569;
+  --brand-navy: #0f2c59;
+  --brand-saffron: #ea580c;
+  --line-soft: #e2e8f0;
+}
+
+html {
+  font-family: var(--font-sans);
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  overflow-x: hidden;
+}
+
+h1, h2, h3, h4 {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Crisp sRGB helpers to ensure consistent rendering across browsers and headless captures */
+.bg-civic-navy-solid {
+  background-color: #0f2c59;
+}
+.bg-civic-navy-deep {
+  background-color: #0a1f40;
+}
+.bg-civic-saffron-solid {
+  background-color: #ea580c;
+}
+.text-civic-navy-solid {
+  color: #0f2c59;
+}
+.text-civic-saffron-solid {
+  color: #c2410c;
+}

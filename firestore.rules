@@ -1,0 +1,329 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Core Helper Primitives ----------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email == 'yodha740@gmail.com' && request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isVolunteer() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'volunteer';
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalUrl(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidCoord(lat, lng) {
+      return lat is number && lat >= -90 && lat <= 90 &&
+             lng is number && lng >= -180 && lng <= 180;
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+        'uid', 'displayName', 'role', 'ward', 'language',
+        'walletBalance', 'totalPoints', 'volunteerStatus', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'displayName', 'role', 'ward', 'language',
+        'walletBalance', 'totalPoints', 'volunteerStatus', 'phoneMasked', 'createdAt', 'updatedAt'
+      ]) &&
+      data.uid is string && isValidId(data.uid) &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+      data.role in ['citizen', 'volunteer', 'admin'] &&
+      data.ward is string && data.ward.size() <= 80 &&
+      data.language in ['en', 'hi', 'mr'] &&
+      data.walletBalance is number && data.walletBalance >= 0 && data.walletBalance <= 10000000 &&
+      data.totalPoints is number && data.totalPoints >= 0 && data.totalPoints <= 10000000 &&
+      data.volunteerStatus in ['none', 'pending', 'approved'] &&
+      isOptionalString(data, 'phoneMasked', 32) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidComplaint(data) {
+      return data.keys().hasAll([
+        'ticketNumber', 'title', 'description', 'category', 'ward', 'landmark',
+        'lat', 'lng', 'status', 'workflowStep', 'impactLevel', 'rewardAmount',
+        'rewardStatus', 'reporterUid', 'reporterName', 'citizenVerified',
+        'duplicateFlag', 'isPublic', 'isDemo', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ticketNumber', 'title', 'description', 'category', 'ward', 'landmark',
+        'lat', 'lng', 'status', 'workflowStep', 'impactLevel', 'rewardAmount',
+        'rewardStatus', 'beforePhotoUrl', 'inspectionPhotoUrl', 'afterPhotoUrl',
+        'reporterUid', 'reporterName', 'assignedDepartment', 'assignedVolunteerUid',
+        'assignedVolunteerName', 'resolutionNote', 'citizenVerified', 'duplicateFlag',
+        'duplicateOfId', 'isPublic', 'isDemo', 'createdAt', 'updatedAt'
+      ]) &&
+      data.ticketNumber is string && data.ticketNumber.size() >= 4 && data.ticketNumber.size() <= 32 &&
+      data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
+      data.description is string && data.description.size() >= 5 && data.description.size() <= 2000 &&
+      data.category in ['roads', 'garbage', 'water', 'streetlights', 'drainage', 'electricity', 'safety', 'other'] &&
+      data.ward is string && data.ward.size() >= 1 && data.ward.size() <= 80 &&
+      data.landmark is string && data.landmark.size() <= 200 &&
+      isValidCoord(data.lat, data.lng) &&
+      data.status in ['reported', 'admin_verified', 'assigned', 'in_progress', 'resolved', 'citizen_verified', 'rewarded', 'rejected'] &&
+      data.workflowStep is int && data.workflowStep >= 1 && data.workflowStep <= 8 &&
+      data.impactLevel in ['basic', 'high'] &&
+      data.rewardAmount is number && data.rewardAmount >= 0 && data.rewardAmount <= 100 &&
+      data.rewardStatus in ['pending', 'eligible', 'approved', 'rejected'] &&
+      isOptionalUrl(data, 'beforePhotoUrl', 600) &&
+      isOptionalUrl(data, 'inspectionPhotoUrl', 600) &&
+      isOptionalUrl(data, 'afterPhotoUrl', 600) &&
+      data.reporterUid is string && isValidId(data.reporterUid) &&
+      data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 120 &&
+      isOptionalString(data, 'assignedDepartment', 100) &&
+      isOptionalString(data, 'assignedVolunteerUid', 128) &&
+      isOptionalString(data, 'assignedVolunteerName', 120) &&
+      isOptionalString(data, 'resolutionNote', 1000) &&
+      data.citizenVerified is bool &&
+      data.duplicateFlag is bool &&
+      isOptionalString(data, 'duplicateOfId', 128) &&
+      data.isPublic is bool &&
+      data.isDemo is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidVerification(data) {
+      return data.keys().hasAll([
+        'complaintId', 'volunteerUid', 'volunteerName', 'type', 'notes', 'verified', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'complaintId', 'volunteerUid', 'volunteerName', 'type', 'notes',
+        'photoUrl', 'gpsLat', 'gpsLng', 'verified', 'createdAt'
+      ]) &&
+      data.complaintId is string && isValidId(data.complaintId) &&
+      data.volunteerUid is string && isValidId(data.volunteerUid) &&
+      data.volunteerName is string && data.volunteerName.size() >= 1 && data.volunteerName.size() <= 120 &&
+      data.type in ['inspection', 'completion'] &&
+      data.notes is string && data.notes.size() >= 3 && data.notes.size() <= 1000 &&
+      isOptionalUrl(data, 'photoUrl', 600) &&
+      (!( 'gpsLat' in data) || (data.gpsLat is number && data.gpsLat >= -90 && data.gpsLat <= 90)) &&
+      (!( 'gpsLng' in data) || (data.gpsLng is number && data.gpsLng >= -180 && data.gpsLng <= 180)) &&
+      data.verified is bool &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidRewardTx(data) {
+      return data.keys().hasAll([
+        'userId', 'complaintId', 'ticketNumber', 'amount', 'type', 'status', 'reason', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'userId', 'userName', 'complaintId', 'ticketNumber', 'amount', 'type', 'status', 'reason', 'approvedBy', 'createdAt', 'updatedAt'
+      ]) &&
+      data.userId is string && isValidId(data.userId) &&
+      isOptionalString(data, 'userName', 120) &&
+      data.complaintId is string && isValidId(data.complaintId) &&
+      data.ticketNumber is string && data.ticketNumber.size() <= 32 &&
+      data.amount is number && data.amount >= 0 && data.amount <= 100 &&
+      data.type in ['basic_complaint', 'high_impact', 'volunteer_bonus'] &&
+      data.status in ['pending', 'approved', 'rejected'] &&
+      data.reason is string && data.reason.size() <= 400 &&
+      isOptionalString(data, 'approvedBy', 128) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidVolunteerApp(data) {
+      return data.keys().hasAll([
+        'userId', 'fullName', 'ward', 'availability', 'motivation', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'userId', 'fullName', 'ward', 'availability', 'skills', 'motivation', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.userId is string && isValidId(data.userId) &&
+      data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+      data.ward is string && data.ward.size() >= 1 && data.ward.size() <= 80 &&
+      data.availability is string && data.availability.size() >= 2 && data.availability.size() <= 100 &&
+      isOptionalString(data, 'skills', 300) &&
+      data.motivation is string && data.motivation.size() >= 5 && data.motivation.size() <= 800 &&
+      data.status in ['pending', 'approved', 'rejected'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidContactMessage(data) {
+      return data.keys().hasAll(['name', 'email', 'subject', 'message', 'createdAt']) &&
+      data.keys().hasOnly(['name', 'email', 'ward', 'subject', 'message', 'createdAt']) &&
+      data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+      data.email is string && data.email.size() >= 5 && data.email.size() <= 200 &&
+      isOptionalString(data, 'ward', 80) &&
+      data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 160 &&
+      data.message is string && data.message.size() >= 5 && data.message.size() <= 2000 &&
+      data.createdAt is timestamp;
+    }
+
+    // ---------- Collection Match Rules ----------
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /users/{userId} {
+      // PII & wallet balance isolated to owner or admin
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(userId) && isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().role == 'citizen' &&
+        incoming().walletBalance == 0 &&
+        incoming().totalPoints == 0 &&
+        incoming().volunteerStatus == 'none' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().walletBalance == existing().walletBalance &&
+            incoming().totalPoints == existing().totalPoints &&
+            incoming().volunteerStatus == existing().volunteerStatus &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'ward', 'language', 'phoneMasked', 'updatedAt']))
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /complaints/{complaintId} {
+      // Public civic transparency board (contains zero PII)
+      allow get: if isValidId(complaintId) && (existing().isPublic == true || isAdmin() || isOwner(existing().reporterUid));
+      allow list: if resource.data.isPublic == true || isAdmin();
+      allow create: if isVerifiedUser() && isValidId(complaintId) &&
+        isValidComplaint(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          (isAdmin() && incoming().isDemo == true) ||
+          (incoming().reporterUid == request.auth.uid &&
+           incoming().status == 'reported' &&
+           incoming().workflowStep == 1 &&
+           incoming().rewardStatus == 'pending' &&
+           incoming().rewardAmount == 0 &&
+           incoming().citizenVerified == false &&
+           incoming().isPublic == true &&
+           incoming().isDemo == false)
+        );
+      allow update: if isVerifiedUser() && isValidId(complaintId) &&
+        isValidComplaint(incoming()) &&
+        incoming().reporterUid == existing().reporterUid &&
+        incoming().ticketNumber == existing().ticketNumber &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          // Reporter verifies completed resolution (Step 7) — cannot jump to rewarded
+          (isOwner(existing().reporterUid) &&
+            existing().status == 'resolved' &&
+            incoming().status == 'citizen_verified' &&
+            incoming().workflowStep == 7 &&
+            incoming().citizenVerified == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'workflowStep', 'citizenVerified', 'updatedAt'])) ||
+          // Assigned volunteer uploads field inspection / verification update
+          (isVolunteer() &&
+            existing().status in ['assigned', 'in_progress', 'resolved'] &&
+            existing().assignedVolunteerUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['inspectionPhotoUrl', 'resolutionNote', 'status', 'workflowStep', 'updatedAt']))
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /verifications/{verificationId} {
+      allow get: if isValidId(verificationId) && isSignedIn() && (existing().volunteerUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.volunteerUid == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() && isValidId(verificationId) &&
+        isValidVerification(incoming()) &&
+        incoming().volunteerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/complaints/$(incoming().complaintId)) &&
+        (isVolunteer() || isAdmin());
+      allow update, delete: if isAdmin();
+    }
+
+    match /rewardTransactions/{txId} {
+      allow get: if isValidId(txId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAdmin() && isValidId(txId) && isValidRewardTx(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(txId) && isValidRewardTx(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(txId);
+    }
+
+    match /volunteerApplications/{appId} {
+      allow get: if isValidId(appId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() && isValidId(appId) &&
+        isValidVolunteerApp(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(appId) && isValidVolunteerApp(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
+    match /contactMessages/{msgId} {
+      allow get, list, update, delete: if isAdmin();
+      allow create: if isValidId(msgId) &&
+        isValidContactMessage(incoming()) &&
+        incoming().createdAt == request.time;
+    }
+
+    match /appMeta/{docId} {
+      allow get: if isValidId(docId) && docId in ['publicStats', 'seedStatus'];
+      allow list: if false;
+      allow create, update, delete: if isAdmin();
+    }
+  }
+}
