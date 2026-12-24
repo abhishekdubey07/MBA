@@ -133,15 +133,17 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
     const locText = coords ? `GPS ${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}` : 'Ambernath Civic Report';
     ctx.fillText(`MISSION BADLEGA · ${locText} · ${ts}`, 14, height - Math.round(stampHeight * 0.34));
 
+    // Draw scaled upright JPEG under 960px wide so it saves reliably across devices
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
     canvas.toBlob(
       (blob) => {
         if (!blob) return;
         setCapturedBlob(blob);
-        setCapturedUrl(URL.createObjectURL(blob));
+        setCapturedUrl(dataUrl);
         stopStream();
       },
       'image/jpeg',
-      0.9
+      0.8
     );
   };
 
@@ -157,7 +159,6 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   };
 
   const handleRetake = () => {
-    if (capturedUrl) URL.revokeObjectURL(capturedUrl);
     setCapturedUrl('');
     setCapturedBlob(null);
   };

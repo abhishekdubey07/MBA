@@ -153,8 +153,17 @@ export async function uploadCivicPhoto(file: File, folder: string): Promise<stri
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 64);
   const path = `civic-evidence/${folder}/${uid}/${Date.now()}_${safeName}`;
   const storageRef = ref(storage, path);
-  await uploadBytes(storageRef, file, { contentType: file.type || 'image/jpeg' });
-  return getDownloadURL(storageRef);
+
+  const uploadTask = (async () => {
+    await uploadBytes(storageRef, file, { contentType: file.type || 'image/jpeg' });
+    return getDownloadURL(storageRef);
+  })();
+
+  const timeoutTask = new Promise<never>((_, reject) => {
+    window.setTimeout(() => reject(new Error('Storage upload timed out')), 6000);
+  });
+
+  return Promise.race([uploadTask, timeoutTask]);
 }
 
 export { firebaseConfig };

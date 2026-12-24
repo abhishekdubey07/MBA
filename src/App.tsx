@@ -103,6 +103,17 @@ export default function App() {
           id: d.id,
           ...(d.data() as Omit<CivicComplaint, 'id'>),
         }));
+        const toMillis = (row: CivicComplaint): number => {
+          const ts = row.createdAt as { toMillis?: () => number; seconds?: number } | undefined;
+          if (ts && typeof ts.toMillis === 'function') return ts.toMillis();
+          if (ts && typeof ts.seconds === 'number') return ts.seconds * 1000;
+          if (row.createdAtIso) {
+            const parsed = Date.parse(row.createdAtIso);
+            if (!Number.isNaN(parsed)) return parsed;
+          }
+          return 0;
+        };
+        rows.sort((a, b) => toMillis(b) - toMillis(a));
         setComplaints(rows);
       }
     } catch {
@@ -195,6 +206,10 @@ export default function App() {
 
   const handleComplaintUpdated = (updated: CivicComplaint) => {
     setComplaints((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+  };
+
+  const handleComplaintDeleted = (id: string) => {
+    setComplaints((prev) => prev.filter((c) => c.id !== id));
   };
 
   // Gate the app: show only a brief loading view while checking auth, then ONLY the sign-in page until signed in
@@ -316,6 +331,7 @@ export default function App() {
             user={profile}
             complaints={complaints}
             onNavigate={navigate}
+            onComplaintUpdated={handleComplaintUpdated}
           />
         ) : page === 'citizen' ? (
           <CitizenDashboardPage
@@ -333,6 +349,7 @@ export default function App() {
             complaints={complaints}
             onNavigate={navigate}
             onComplaintUpdated={handleComplaintUpdated}
+            onComplaintDeleted={handleComplaintDeleted}
             onSeedComplete={loadPublicData}
           />
         ) : page === 'rewards' ? (

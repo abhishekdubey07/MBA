@@ -262,3 +262,22 @@ export const INITIAL_PUBLIC_META = {
   activeVolunteersCount: 142,
   seeded: false,
 };
+
+export interface SeedRegisteredVolunteer {
+  uid: string;
+  displayName: string;
+  ward: string;
+}
+
+export const REGISTERED_VOLUNTEER_DIRECTORY: SeedRegisteredVolunteer[] = [
+  { uid: 'seed-vol-01', displayName: 'Sneha Deshmukh', ward: 'Ward 1 - Ambernath West North' },
+  { uid: 'seed-vol-02', displayName: 'Amit Joshi', ward: 'Ward 3 - Pale Gaon & Shiv Mandir East' },
+  { uid: 'seed-vol-03', displayName: 'Rohan Patil', ward: 'Ward 2 - Ambernath West Station' },
+  { uid: 'seed-vol-04', displayName: 'Priya Kulkarni', ward: 'Ward 4 - Morivali & Ambernath East' },
+  { uid: 'seed-vol-05', displayName: 'Siddharth Sawant', ward: 'Ward 5 - MIDC & Anand Nagar' },
+  { uid: 'seed-vol-06', displayName: 'Neha Shinde', ward: 'Ward 6 - Kansai & Navare Nagar' },
+  { uid: 'seed-vol-07', displayName: 'Omkar Pawar', ward: 'Ward 7 - Khuntavali (West)' },
+  { uid: 'seed-vol-08', displayName: 'Meera Jadhav', ward: 'Ward 11 - Netaji Nagar (West)' },
+  { uid: 'seed-vol-09', displayName: 'Vikram Gaikwad', ward: 'Ward 17 - Shivaji Nagar (East)' },
+  { uid: 'seed-vol-10', displayName: 'Anjali Chavan', ward: 'Ward 20 - Chikhloli (East)' },
+];

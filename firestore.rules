@@ -42,7 +42,8 @@ service cloud.firestore {
     function isVolunteer() {
       return isSignedIn() &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'volunteer';
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'volunteer' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.volunteerStatus == 'approved';
     }
 
     function isOptionalString(data, field, maxLen) {
@@ -50,7 +51,15 @@ service cloud.firestore {
     }
 
     function isOptionalUrl(data, field, maxLen) {
-      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+      return !(field in data) || (
+        data[field] is string &&
+        data[field].size() <= maxLen &&
+        (
+          data[field].matches('^https?://.*') ||
+          data[field].matches('^/.*') ||
+          data[field].matches('^data:image/(jpeg|jpg|png|webp);base64,.*')
+        )
+      );
     }
 
     function isValidCoord(lat, lng) {
@@ -108,9 +117,9 @@ service cloud.firestore {
       data.impactLevel in ['basic', 'high'] &&
       data.rewardAmount is number && data.rewardAmount >= 0 && data.rewardAmount <= 100 &&
       data.rewardStatus in ['pending', 'eligible', 'approved', 'rejected'] &&
-      isOptionalUrl(data, 'beforePhotoUrl', 600) &&
-      isOptionalUrl(data, 'inspectionPhotoUrl', 600) &&
-      isOptionalUrl(data, 'afterPhotoUrl', 600) &&
+      isOptionalUrl(data, 'beforePhotoUrl', 320000) &&
+      isOptionalUrl(data, 'inspectionPhotoUrl', 320000) &&
+      isOptionalUrl(data, 'afterPhotoUrl', 320000) &&
       data.reporterUid is string && isValidId(data.reporterUid) &&
       data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 120 &&
       isOptionalString(data, 'assignedDepartment', 100) &&
@@ -139,7 +148,7 @@ service cloud.firestore {
       data.volunteerName is string && data.volunteerName.size() >= 1 && data.volunteerName.size() <= 120 &&
       data.type in ['inspection', 'completion'] &&
       data.notes is string && data.notes.size() >= 3 && data.notes.size() <= 1000 &&
-      isOptionalUrl(data, 'photoUrl', 600) &&
+      isOptionalUrl(data, 'photoUrl', 320000) &&
       (!( 'gpsLat' in data) || (data.gpsLat is number && data.gpsLat >= -90 && data.gpsLat <= 90)) &&
       (!( 'gpsLng' in data) || (data.gpsLng is number && data.gpsLng >= -180 && data.gpsLng <= 180)) &&
       data.verified is bool &&
@@ -207,15 +216,18 @@ service cloud.firestore {
       // PII & wallet balance isolated to owner or admin
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
-      allow create: if isSignedIn() && isValidId(userId) && isOwner(userId) &&
+      allow create: if isSignedIn() && isValidId(userId) &&
         isValidUserProfile(incoming()) &&
-        incoming().uid == request.auth.uid &&
-        incoming().role == 'citizen' &&
-        incoming().walletBalance == 0 &&
-        incoming().totalPoints == 0 &&
-        incoming().volunteerStatus == 'none' &&
+        incoming().uid == userId &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isOwner(userId) &&
+           incoming().role == 'citizen' &&
+           incoming().walletBalance == 0 &&
+           incoming().totalPoints == 0 &&
+           incoming().volunteerStatus == 'none')
+        );
       allow update: if isSignedIn() && isValidId(userId) &&
         isValidUserProfile(incoming()) &&
         incoming().uid == existing().uid &&
@@ -234,7 +246,7 @@ service cloud.firestore {
 
     match /complaints/{complaintId} {
       // Public civic transparency board (contains zero PII)
-      allow get: if isValidId(complaintId) && (existing().isPublic == true || isAdmin() || isOwner(existing().reporterUid));
+      allow get: if isValidId(complaintId) && (isAdmin() || (resource != null && (existing().isPublic == true || isOwner(existing().reporterUid))));
       allow list: if resource.data.isPublic == true || isAdmin();
       allow create: if isVerifiedUser() && isValidId(complaintId) &&
         isValidComplaint(incoming()) &&
@@ -248,7 +260,16 @@ service cloud.firestore {
            incoming().rewardAmount == 0 &&
            incoming().citizenVerified == false &&
            incoming().isPublic == true &&
-           incoming().isDemo == false)
+           incoming().isDemo == false &&
+           'beforePhotoUrl' in incoming() &&
+           incoming().beforePhotoUrl is string &&
+           incoming().beforePhotoUrl.size() >= 10 &&
+           incoming().beforePhotoUrl.size() <= 320000 &&
+           (
+             incoming().beforePhotoUrl.matches('^https?://.*') ||
+             incoming().beforePhotoUrl.matches('^/.*') ||
+             incoming().beforePhotoUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,.*')
+           ))
         );
       allow update: if isVerifiedUser() && isValidId(complaintId) &&
         isValidComplaint(incoming()) &&
@@ -264,9 +285,11 @@ service cloud.firestore {
             incoming().workflowStep == 7 &&
             incoming().citizenVerified == true &&
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'workflowStep', 'citizenVerified', 'updatedAt'])) ||
-          // Assigned volunteer uploads field inspection / verification update
+          // Assigned registered volunteer uploads field inspection / progress update
           (isVolunteer() &&
             existing().status in ['assigned', 'in_progress', 'resolved'] &&
+            incoming().status in ['assigned', 'in_progress', 'resolved'] &&
+            incoming().workflowStep in [4, 5, 6] &&
             existing().assignedVolunteerUid == request.auth.uid &&
             incoming().diff(existing()).affectedKeys().hasOnly(['inspectionPhotoUrl', 'resolutionNote', 'status', 'workflowStep', 'updatedAt']))
         );

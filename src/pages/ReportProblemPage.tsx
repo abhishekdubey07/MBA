@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Camera,
   LocateFixed,
+  X,
 } from 'lucide-react';
 import { collection, doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import {
@@ -27,6 +28,7 @@ import { db, handleFirestoreError, OperationType, uploadCivicPhoto } from '../fi
 import { CivicMap } from '../components/CivicMap';
 import { CameraCaptureModal } from '../components/CameraCaptureModal';
 import { useDevicePermissions } from '../hooks/useDevicePermissions';
+import { compressImageToJpeg, isDisplayableImageUrl } from '../utils/imageUtils';
 
 interface ReportProblemPageProps {
   language: LanguageCode;
@@ -52,9 +54,13 @@ export const ReportProblemPage: React.FC<ReportProblemPageProps> = ({
   const [landmark, setLandmark] = useState('');
   const [coords, setCoords] = useState<{ lat: number; lng: number }>(AMBERNATH_CENTER);
   const [gpsStatus, setGpsStatus] = useState<'idle' | 'loading' | 'locked' | 'error'>('idle');
+  const [hasLiveGps, setHasLiveGps] = useState(false);
+  const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
   const [resolvedAddress, setResolvedAddress] = useState('');
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string>('');
+  const [photoSizeKb, setPhotoSizeKb] = useState<number>(0);
+  const [photoProcessing, setPhotoProcessing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successTicket, setSuccessTicket] = useState('');
@@ -75,6 +81,8 @@ export const ReportProblemPage: React.FC<ReportProblemPageProps> = ({
   } = useDevicePermissions();
 
   const effectiveCamPerm = localCamPerm || cameraPermission;
+  const hasPhoto = Boolean(photoFile && photoPreview && isDisplayableImageUrl(photoPreview));
+  const canSubmit = hasPhoto && hasLiveGps && !submitting && !photoProcessing;
 
   const duplicateCheck = useMemo(
     () => detectDuplicateComplaint({ lat: coords.lat, lng: coords.lng, category, title }, complaints),
@@ -108,9 +116,12 @@ export const ReportProblemPage: React.FC<ReportProblemPageProps> = ({
 
   const handleCaptureGps = async () => {
     setGpsStatus('loading');
+    setErrorMsg('');
     const pos = await requestGpsOnce();
     if (pos) {
       setCoords({ lat: pos.lat, lng: pos.lng });
+      setGpsAccuracy(pos.accuracy ?? null);
+      setHasLiveGps(true);
       setGpsStatus('locked');
       reverseLookup(pos.lat, pos.lng);
     } else {
@@ -123,26 +134,46 @@ export const ReportProblemPage: React.FC<ReportProblemPageProps> = ({
       stopTracking();
       return;
     }
+    setErrorMsg('');
     setGpsStatus('loading');
     startTracking((pos) => {
       setCoords({ lat: pos.lat, lng: pos.lng });
+      setGpsAccuracy(pos.accuracy ?? null);
+      setHasLiveGps(true);
       setGpsStatus('locked');
       reverseLookup(pos.lat, pos.lng);
     });
   };
 
-  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-      setErrorMsg('Please select an image smaller than 5 MB.');
+    if (file.size > 15 * 1024 * 1024) {
+      setErrorMsg('Please select an image smaller than 15 MB.');
       return;
     }
     setErrorMsg('');
-    setPhotoFile(file);
-    const reader = new FileReader();
-    reader.onload = () => setPhotoPreview(String(reader.result || ''));
-    reader.readAsDataURL(file);
+    setPhotoProcessing(true);
+    try {
+      const compressed = await compressImageToJpeg(file, { fileName: file.name });
+      setPhotoFile(compressed.file);
+      setPhotoPreview(compressed.dataUrl);
+      setPhotoSizeKb(compressed.sizeKb);
+    } catch (err) {
+      setPhotoFile(null);
+      setPhotoPreview('');
+      setPhotoSizeKb(0);
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to process this image file.');
+    } finally {
+      setPhotoProcessing(false);
+    }
+  };
+
+  const handleClearPhoto = () => {
+    setPhotoFile(null);
+    setPhotoPreview('');
+    setPhotoSizeKb(0);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -161,6 +192,15 @@ export const ReportProblemPage: React.FC<ReportProblemPageProps> = ({
       return;
     }
 
+    if (!hasPhoto) {
+      setErrorMsg('Complaint rejected: Photo evidence is required. Please capture a live camera photo or upload an image before submitting.');
+      return;
+    }
+    if (!hasLiveGps) {
+      setErrorMsg('Complaint rejected: Live GPS tracking is required. Please enable location access and tap "Lock GPS" or "Live" before submitting.');
+      return;
+    }
+
     setSubmitting(true);
     try {
       let uploadedUrl = '';
@@ -168,9 +208,23 @@ export const ReportProblemPage: React.FC<ReportProblemPageProps> = ({
         try {
           uploadedUrl = await uploadCivicPhoto(photoFile, 'reports');
         } catch {
-          // If Firebase Storage rules are not yet initialized, keep complaint submission working without storing base64 in Firestore
-          uploadedUrl = '';
+          // Reliable fallback: store compressed JPEG data URL (<= 240 KB) in Firestore so the photo is NEVER lost
+          if (photoPreview && photoPreview.startsWith('data:image/') && photoPreview.length <= 320000) {
+            uploadedUrl = photoPreview;
+          } else {
+            const recompressed = await compressImageToJpeg(photoFile, {
+              fileName: photoFile.name,
+              maxDimension: 720,
+              maxDataUrlChars: 240_000,
+            });
+            uploadedUrl = recompressed.dataUrl;
+          }
         }
+      }
+      if (!uploadedUrl || !isDisplayableImageUrl(uploadedUrl)) {
+        setErrorMsg('Complaint rejected: Could not verify your photo attachment. Please re-upload the photo and try again.');
+        setSubmitting(false);
+        return;
       }
 
       const newRef = doc(collection(db, 'complaints'));
@@ -274,6 +328,11 @@ export const ReportProblemPage: React.FC<ReportProblemPageProps> = ({
               setLandmark('');
               setPhotoFile(null);
               setPhotoPreview('');
+              setPhotoSizeKb(0);
+              setHasLiveGps(false);
+              setGpsAccuracy(null);
+              setGpsStatus('idle');
+              stopTracking();
             }}
             className="px-6 py-2.5 rounded-lg border border-slate-300 text-slate-700 text-sm font-semibold cursor-pointer"
           >
@@ -493,7 +552,9 @@ export const ReportProblemPage: React.FC<ReportProblemPageProps> = ({
           {/* Photo upload & live camera capture */}
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <label className="text-sm font-semibold text-slate-800">Before Photo Evidence</label>
+              <label className="text-sm font-semibold text-slate-800">
+                Before Photo Evidence <span className="text-red-600 text-xs font-bold">* Required</span>
+              </label>
               <button
                 type="button"
                 onClick={() => setCameraOpen(true)}
@@ -503,32 +564,101 @@ export const ReportProblemPage: React.FC<ReportProblemPageProps> = ({
                 Open Live Camera
               </button>
             </div>
-            <label className="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 hover:border-[#0F2C59] rounded-xl p-5 bg-slate-50 cursor-pointer transition-colors">
-              {photoPreview ? (
-                <img src={photoPreview} alt="Complaint preview" className="max-h-48 rounded-lg object-cover mb-2" />
+            {photoPreview ? (
+              <div className="relative rounded-xl border border-slate-200 bg-slate-50 overflow-hidden p-3 space-y-2.5">
+                <div className="relative rounded-lg overflow-hidden bg-slate-200/70">
+                  <img
+                    src={photoPreview}
+                    alt="Uploaded complaint evidence preview"
+                    className="w-full max-h-64 object-contain mx-auto"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleClearPhoto}
+                    aria-label="Remove photo"
+                    className="absolute top-2 right-2 p-1.5 rounded-full bg-slate-900/75 hover:bg-slate-900 text-white cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 text-[#047857] font-semibold">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    Photo ready · {photoSizeKb || Math.max(1, Math.round((photoFile?.size || 0) / 1024))} KB JPEG
+                  </span>
+                  <label className="text-[#0F2C59] hover:text-[#EA580C] font-semibold cursor-pointer">
+                    Replace photo
+                    <input type="file" accept="image/*" onChange={handlePhotoChange} className="hidden" />
+                  </label>
+                </div>
+              </div>
+            ) : (
+              <label className="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 hover:border-[#0F2C59] rounded-xl p-6 bg-slate-50 cursor-pointer transition-colors">
+                {photoProcessing ? (
+                  <Loader2 className="w-7 h-7 text-[#0F2C59] animate-spin mb-2" />
+                ) : (
+                  <UploadCloud className="w-7 h-7 text-slate-400 mb-2" />
+                )}
+                <span className="text-sm font-medium text-[#0F2C59]">
+                  {photoProcessing ? 'Optimizing photo...' : 'Click to upload from gallery (JPG, PNG, WebP)'}
+                </span>
+                <span className="text-xs text-slate-500 mt-1">
+                  Auto-compressed for fast, reliable display on all devices
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handlePhotoChange}
+                  className="hidden"
+                />
+              </label>
+            )}
+          </div>
+
+          {/* Mandatory Evidence Checklist */}
+          <div
+            className={`rounded-xl border p-4 space-y-2 text-xs ${
+              hasPhoto && hasLiveGps
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : 'bg-amber-50 border-amber-200 text-amber-900'
+            }`}
+          >
+            <p className="font-semibold">
+              Required Before Submitting (complaints without photo or live GPS are blocked):
+            </p>
+            <div className="flex items-center gap-2">
+              {hasPhoto ? (
+                <CheckCircle2 className="w-4 h-4 text-[#047857] shrink-0" />
               ) : (
-                <UploadCloud className="w-7 h-7 text-slate-400 mb-2" />
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
               )}
-              <span className="text-sm font-medium text-[#0F2C59]">
-                {photoFile ? photoFile.name : 'Click to upload photo or use Live Camera (max 5 MB)'}
+              <span>
+                {hasPhoto
+                  ? `Photo attached (${photoSizeKb || Math.max(1, Math.round((photoFile?.size || 0) / 1024))} KB JPEG)`
+                  : 'Photo required — open Live Camera or upload an image'}
               </span>
-              <input
-                type="file"
-                accept="image/*"
-                capture="environment"
-                onChange={handlePhotoChange}
-                className="hidden"
-              />
-            </label>
+            </div>
+            <div className="flex items-center gap-2">
+              {hasLiveGps ? (
+                <CheckCircle2 className="w-4 h-4 text-[#047857] shrink-0" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+              )}
+              <span>
+                {hasLiveGps
+                  ? `Live GPS captured (${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}${gpsAccuracy ? ` · ±${gpsAccuracy}m` : ''})`
+                  : 'Live GPS required — tap "Lock GPS" or "Live" on the map panel'}
+              </span>
+            </div>
           </div>
 
           <button
             type="submit"
-            disabled={submitting}
-            className="w-full inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
+            disabled={!canSubmit}
+            className="w-full inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors cursor-pointer"
           >
             {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-            {t.submitComplaint}
+            {!hasPhoto || !hasLiveGps ? 'Attach Photo & Live GPS to Submit' : t.submitComplaint}
           </button>
         </form>
 
@@ -537,8 +667,10 @@ export const ReportProblemPage: React.FC<ReportProblemPageProps> = ({
           <div className="border border-slate-200 rounded-xl p-5 bg-slate-50">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <div>
-                <h2 className="font-display text-base font-semibold text-[#0F2C59]">GPS Coordinates</h2>
-                <p className="text-xs text-slate-500">Click the map or track live device GPS</p>
+                <h2 className="font-display text-base font-semibold text-[#0F2C59]">
+                  Live GPS Coordinates <span className="text-red-600 text-xs font-bold">* Required</span>
+                </h2>
+                <p className="text-xs text-slate-500">Tap Lock GPS or Live to capture real device location</p>
               </div>
               <div className="flex items-center gap-1.5">
                 <button
@@ -551,7 +683,7 @@ export const ReportProblemPage: React.FC<ReportProblemPageProps> = ({
                   ) : (
                     <Crosshair className="w-3.5 h-3.5" />
                   )}
-                  {gpsStatus === 'locked' ? t.gpsCaptured : 'Lock GPS'}
+                  {hasLiveGps ? t.gpsCaptured : 'Lock GPS'}
                 </button>
                 <button
                   type="button"
@@ -581,8 +713,14 @@ export const ReportProblemPage: React.FC<ReportProblemPageProps> = ({
             </div>
 
             {gpsStatus === 'error' && (
+              <p className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-3">
+                Live GPS permission denied or unavailable. Complaints cannot be submitted without live GPS tracking — please enable location permission and try again.
+              </p>
+            )}
+
+            {!hasLiveGps && gpsStatus !== 'error' && (
               <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3">
-                Location permission denied or unavailable. Click directly on the Ambernath map below to drop your pin.
+                Manual map pin clicks do not replace live GPS. Tap <strong>Lock GPS</strong> or <strong>Live</strong> above to verify your location.
               </p>
             )}
 
@@ -597,10 +735,14 @@ export const ReportProblemPage: React.FC<ReportProblemPageProps> = ({
               followLiveUser={isTracking}
               onToggleLiveTracking={handleToggleLiveTracking}
               onPickLocation={(picked) => {
-                stopTracking();
-                setCoords(picked);
-                setGpsStatus('locked');
-                reverseLookup(picked.lat, picked.lng);
+                if (hasLiveGps) {
+                  stopTracking();
+                  setCoords(picked);
+                  reverseLookup(picked.lat, picked.lng);
+                } else {
+                  setCoords(picked);
+                  setErrorMsg('Complaint requires live GPS tracking. Tap "Lock GPS" or "Live" to verify your location before submitting.');
+                }
               }}
             />
           </div>
@@ -612,9 +754,17 @@ export const ReportProblemPage: React.FC<ReportProblemPageProps> = ({
         coords={liveLocation || coords}
         onClose={() => setCameraOpen(false)}
         onPermissionChange={(st) => setLocalCamPerm(st)}
-        onCapture={(file, previewUrl) => {
-          setPhotoFile(file);
-          setPhotoPreview(previewUrl);
+        onCapture={async (file, previewUrl) => {
+          try {
+            const compressed = await compressImageToJpeg(file, { fileName: file.name });
+            setPhotoFile(compressed.file);
+            setPhotoPreview(compressed.dataUrl);
+            setPhotoSizeKb(compressed.sizeKb);
+          } catch {
+            setPhotoFile(file);
+            setPhotoPreview(previewUrl);
+            setPhotoSizeKb(Math.max(1, Math.round(file.size / 1024)));
+          }
           setErrorMsg('');
         }}
       />

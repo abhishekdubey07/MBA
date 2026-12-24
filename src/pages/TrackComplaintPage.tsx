@@ -1,11 +1,12 @@
-import React, { useMemo, useState } from 'react';
-import { Search, MapPin, CheckCircle2, ShieldCheck, Loader2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Search, MapPin, CheckCircle2, ShieldCheck, Loader2, X, ImageOff } from 'lucide-react';
 import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import type { CivicComplaint, LanguageCode, UserProfile } from '../types/civic';
 import { TRANSLATIONS } from '../i18n/translations';
 import { WorkflowStepper, CategoryIcon, statusTextColor } from '../components/StatusPrimitives';
 import { BeforeAfterCompare } from '../components/BeforeAfterCompare';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { isDisplayableImageUrl } from '../utils/imageUtils';
 
 interface TrackComplaintPageProps {
   language: LanguageCode;
@@ -25,6 +26,14 @@ export const TrackComplaintPage: React.FC<TrackComplaintPageProps> = ({
   const t = TRANSLATIONS[language];
   const [queryText, setQueryText] = useState(initialTicket || complaints[0]?.ticketNumber || '');
   const [verifying, setVerifying] = useState(false);
+  const [zoomPhoto, setZoomPhoto] = useState<{ url: string; label: string } | null>(null);
+  const [brokenUrls, setBrokenUrls] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (initialTicket) {
+      setQueryText(initialTicket);
+    }
+  }, [initialTicket]);
 
   const matched = useMemo(() => {
     const q = queryText.trim().toLowerCase();
@@ -176,12 +185,18 @@ export const TrackComplaintPage: React.FC<TrackComplaintPageProps> = ({
             )}
           </div>
 
-          {(matched.beforePhotoUrl || matched.afterPhotoUrl) && (
+          {(isDisplayableImageUrl(matched.beforePhotoUrl) ||
+            isDisplayableImageUrl(matched.inspectionPhotoUrl) ||
+            isDisplayableImageUrl(matched.afterPhotoUrl) ||
+            matched.resolutionNote) && (
             <div className="border border-slate-200 rounded-xl p-6 bg-white">
               <h3 className="font-display text-lg font-semibold text-[#0F2C59] mb-4">
                 {t.beforeAfterTitle}
               </h3>
-              {matched.beforePhotoUrl && matched.afterPhotoUrl ? (
+              {isDisplayableImageUrl(matched.beforePhotoUrl) &&
+              isDisplayableImageUrl(matched.afterPhotoUrl) &&
+              !brokenUrls[matched.beforePhotoUrl] &&
+              !brokenUrls[matched.afterPhotoUrl] ? (
                 <div className="max-w-2xl">
                   <BeforeAfterCompare
                     beforeUrl={matched.beforePhotoUrl}
@@ -193,17 +208,86 @@ export const TrackComplaintPage: React.FC<TrackComplaintPageProps> = ({
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {matched.beforePhotoUrl && (
+                  {isDisplayableImageUrl(matched.beforePhotoUrl) && (
                     <div>
                       <p className="text-xs font-semibold text-slate-500 mb-2">{t.beforeLabel}</p>
-                      <img src={matched.beforePhotoUrl} alt="Before" className="rounded-lg border border-slate-200 w-full aspect-[4/3] object-cover" />
+                      {brokenUrls[matched.beforePhotoUrl] ? (
+                        <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 aspect-[4/3] flex flex-col items-center justify-center text-slate-400 text-xs gap-1.5">
+                          <ImageOff className="w-6 h-6" />
+                          <span>Photo could not be loaded</span>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setZoomPhoto({ url: matched.beforePhotoUrl!, label: `${matched.ticketNumber} · ${t.beforeLabel}` })}
+                          className="block w-full rounded-lg border border-slate-200 bg-slate-50 overflow-hidden cursor-zoom-in"
+                        >
+                          <img
+                            src={matched.beforePhotoUrl}
+                            alt={`${matched.title} — ${t.beforeLabel}`}
+                            onError={() => setBrokenUrls((p) => ({ ...p, [matched.beforePhotoUrl!]: true }))}
+                            className="w-full max-h-96 object-contain mx-auto"
+                          />
+                        </button>
+                      )}
                     </div>
                   )}
-                  {matched.afterPhotoUrl && (
+                  {isDisplayableImageUrl(matched.afterPhotoUrl) && (
                     <div>
                       <p className="text-xs font-semibold text-[#047857] mb-2">{t.afterLabel}</p>
-                      <img src={matched.afterPhotoUrl} alt="After" className="rounded-lg border border-slate-200 w-full aspect-[4/3] object-cover" />
+                      {brokenUrls[matched.afterPhotoUrl] ? (
+                        <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 aspect-[4/3] flex flex-col items-center justify-center text-slate-400 text-xs gap-1.5">
+                          <ImageOff className="w-6 h-6" />
+                          <span>Photo could not be loaded</span>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setZoomPhoto({ url: matched.afterPhotoUrl!, label: `${matched.ticketNumber} · ${t.afterLabel}` })}
+                          className="block w-full rounded-lg border border-slate-200 bg-slate-50 overflow-hidden cursor-zoom-in"
+                        >
+                          <img
+                            src={matched.afterPhotoUrl}
+                            alt={`${matched.title} — ${t.afterLabel}`}
+                            onError={() => setBrokenUrls((p) => ({ ...p, [matched.afterPhotoUrl!]: true }))}
+                            className="w-full max-h-96 object-contain mx-auto"
+                          />
+                        </button>
+                      )}
                     </div>
+                  )}
+                </div>
+              )}
+              {isDisplayableImageUrl(matched.inspectionPhotoUrl) && (
+                <div className="mt-5">
+                  <p className="text-xs font-semibold text-slate-500 mb-2">
+                    Volunteer Field Inspection Photo
+                    {matched.assignedVolunteerName ? ` · ${matched.assignedVolunteerName}` : ''}
+                  </p>
+                  {brokenUrls[matched.inspectionPhotoUrl] ? (
+                    <div className="h-48 rounded-lg border border-slate-200 bg-slate-50 flex flex-col items-center justify-center gap-2 text-slate-500 text-xs">
+                      <span>Inspection photo could not be loaded</span>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setZoomPhoto({
+                          url: matched.inspectionPhotoUrl!,
+                          label: `${matched.ticketNumber} · Field Inspection`,
+                        })
+                      }
+                      className="block w-full max-w-md rounded-lg border border-slate-200 bg-slate-50 overflow-hidden cursor-zoom-in"
+                    >
+                      <img
+                        src={matched.inspectionPhotoUrl}
+                        alt={`${matched.title} — Field Inspection`}
+                        onError={() =>
+                          setBrokenUrls((p) => ({ ...p, [matched.inspectionPhotoUrl!]: true }))
+                        }
+                        className="w-full max-h-80 object-contain mx-auto"
+                      />
+                    </button>
                   )}
                 </div>
               )}
@@ -215,6 +299,28 @@ export const TrackComplaintPage: React.FC<TrackComplaintPageProps> = ({
               )}
             </div>
           )}
+        </div>
+      )}
+
+      {zoomPhoto && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setZoomPhoto(null)}
+        >
+          <div className="relative max-w-4xl w-full bg-slate-900 rounded-2xl overflow-hidden border border-slate-700 p-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between text-white px-2 pb-2">
+              <span className="text-xs font-mono-tabular">{zoomPhoto.label}</span>
+              <button
+                type="button"
+                onClick={() => setZoomPhoto(null)}
+                aria-label="Close full photo"
+                className="p-1 rounded-lg hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <img src={zoomPhoto.url} alt={zoomPhoto.label} className="w-full max-h-[80vh] object-contain rounded-lg bg-black" />
+          </div>
         </div>
       )}
     </div>
